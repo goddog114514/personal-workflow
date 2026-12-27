@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="claude">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>课程表 · 个人工作流</title>
+<script>
+(function () {
+  var allowed = ["claude", "claude-dark", "paper", "blossom", "midnight"];
+  var legacy = { light: "claude", dark: "claude-dark" };
+  var theme = "claude";
+  try {
+    var stored = localStorage.getItem("pf-workflow-theme");
+    if (stored) { stored = legacy[stored] || stored; if (allowed.indexOf(stored) !== -1) theme = stored; }
+  } catch (e) {}
+  document.documentElement.dataset.theme = theme;
+})();
+</script>
+<link rel="stylesheet" href="../assets/ui.css">
+<style>
+.tt-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.tt { min-width: 1020px; }
+.tt-head, .tt-body { display: grid; grid-template-columns: 98px repeat(7, minmax(130px, 1fr)); }
+.tt-head { border-bottom: 1px solid var(--line); background: var(--surface-2); border-radius: 12px 12px 0 0; }
+.tt-corner { display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 650; letter-spacing: 0.1em; color: var(--faint); padding: 11px 8px; }
+.tt-day { padding: 10px 12px 9px; border-left: 1px solid var(--line-soft); display: flex; align-items: baseline; gap: 6px; }
+.tt-day strong { font-size: 13px; font-weight: 650; color: var(--ink); }
+.tt-day span { font-size: 11px; color: var(--faint); }
+.tt-day.is-today { background: var(--accent-soft); }
+.tt-day.is-today strong { color: var(--accent-text); }
+.tt-day.is-today span { color: var(--accent-text); font-weight: 650; }
+.tt-times, .tt-col { display: grid; grid-template-rows: repeat(5, 112px); }
+.tt-time {
+  padding: 12px 8px 8px 4px; border-top: 1px solid var(--line-soft);
+  display: flex; flex-direction: column; justify-content: flex-start; gap: 1px;
+}
+.tt-time:first-child { border-top: 0; }
+.tt-time strong { font-size: 12.5px; font-weight: 650; color: var(--ink); line-height: 1.45; }
+.tt-time span { font-family: var(--font-mono); font-size: 10.5px; line-height: 1.5; color: var(--faint); letter-spacing: -0.02em; }
+.tt-col { border-left: 1px solid var(--line-soft); }
+.tt-cell {
+  padding: 7px; border-top: 1px solid var(--line-soft); min-width: 0;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.tt-cell:first-child { border-top: 0; }
+.tt-cell.is-empty { align-items: center; justify-content: center; }
+.tt-cell.is-empty::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: var(--line-strong); opacity: 0.55; }
+.tt-cell.is-span { grid-row: span 2; }
+.course {
+  display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0;
+  padding: 7px 9px 6px; border-radius: 10px; border: 1px solid var(--line);
+  border-left-width: 3px; background: var(--surface-2);
+  transition: transform 0.2s var(--ease), box-shadow 0.2s ease;
+}
+.course:hover { transform: translateY(-1px); box-shadow: var(--shadow-panel); }
+.course strong { font-size: 12.5px; font-weight: 650; line-height: 1.4; color: var(--ink); letter-spacing: -0.01em; }
+.course .course-where { font-size: 11px; line-height: 1.45; color: var(--muted); }
+.course .course-weeks { margin-top: auto; font-family: var(--font-mono); font-size: 10px; line-height: 1.4; color: var(--faint); letter-spacing: -0.02em; }
+.course.c-a { background: var(--accent-soft); border-color: var(--accent-line); border-left-color: var(--accent); }
+.course.c-a .course-weeks { color: var(--accent-text); opacity: 0.8; }
+.course.c-b { background: var(--alt-soft); border-color: var(--alt-line); border-left-color: var(--alt); }
+.course.c-b .course-weeks { color: var(--alt-text); opacity: 0.85; }
+.course.c-c { background: var(--surface-2); border-color: var(--line); border-left-color: var(--line-strong); }
+.legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 14px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.legend i { width: 10px; height: 10px; border-radius: 3px; display: block; border: 1px solid transparent; }
+.lg-a { background: var(--accent-soft); border-color: var(--accent-line) !important; }
+.lg-b { background: var(--alt-soft); border-color: var(--alt-line) !important; }
+.lg-c { background: var(--surface-2); border-color: var(--line) !important; }
+.note-card { padding: 18px; display: flex; flex-direction: column; gap: 8px; }
+.note-card .note-name { font-size: 15px; font-weight: 650; color: var(--ink); letter-spacing: -0.01em; }
+.note-card .note-meta { font-size: 12.5px; line-height: 1.7; color: var(--muted); }
+.note-card .note-foot { margin-top: auto; padding-top: 8px; font-size: 11.5px; color: var(--faint); font-family: var(--font-mono); }
+.note-card .pill { align-self: flex-start; }
+
+/* ---------- 实时状态（按真实日期 / 周次 / 时段匹配） ---------- */
+.tt-live {
+  position: relative; margin-bottom: 18px; padding: 18px 22px 16px;
+  background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--line-strong);
+  border-radius: 16px; box-shadow: var(--shadow-panel);
+  transition: background-color 0.3s ease, border-color 0.3s ease;
+}
+.tt-live.is-now { border-left-color: var(--accent); border-color: var(--accent-line); background: linear-gradient(90deg, var(--accent-soft) 0%, var(--surface) 60%); }
+.tt-live.is-next { border-left-color: var(--alt); border-color: var(--alt-line); background: linear-gradient(90deg, var(--alt-soft) 0%, var(--surface) 60%); }
+.tt-live-top { display: flex; align-items: center; justify-content: space-between; gap: 10px 18px; flex-wrap: wrap; }
+.tt-state { display: inline-flex; align-items: center; gap: 8px; padding: 4px 11px 4px 9px; border-radius: 999px; font-size: 12px; font-weight: 650; letter-spacing: 0.02em; background: var(--surface-2); border: 1px solid var(--line-soft); color: var(--muted); white-space: nowrap; }
+.tt-state i { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
+.tt-state.is-now { background: var(--surface); border-color: var(--accent-line); color: var(--accent-text); }
+.tt-state.is-now i { background: var(--accent); animation: ttPulse 1.8s ease-out infinite; }
+.tt-state.is-next { background: var(--surface); border-color: var(--alt-line); color: var(--alt-text); }
+.tt-state.is-next i { background: var(--alt); }
+@keyframes ttPulse { 0% { box-shadow: 0 0 0 0 var(--glow); } 70% { box-shadow: 0 0 0 7px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+.tt-live-clock { display: inline-flex; align-items: baseline; gap: 10px; margin-left: auto; font-variant-numeric: tabular-nums; }
+.tt-live-clock strong { font-family: var(--font-mono); font-size: 22px; font-weight: 650; letter-spacing: -0.02em; color: var(--ink); line-height: 1.1; }
+.tt-live-clock span { font-size: 12px; color: var(--faint); }
+.tt-live-main { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px 28px; flex-wrap: wrap; margin-top: 12px; }
+.tt-live-info { min-width: 0; flex: 1 1 320px; }
+.tt-live-info h3 { margin: 0; font-family: var(--font-display); font-size: clamp(23px, 2.5vw, 31px); font-weight: 600; letter-spacing: -0.025em; line-height: 1.28; color: var(--ink); }
+.tt-live-info p { margin: 6px 0 0; font-size: 13.5px; line-height: 1.65; color: var(--muted); }
+.tt-live-count { flex: none; display: flex; flex-direction: column; gap: 1px; text-align: right; }
+.tt-live-count span { font-size: 11.5px; font-weight: 600; letter-spacing: 0.08em; color: var(--faint); }
+.tt-live-count strong { font-size: 22px; font-weight: 650; letter-spacing: -0.02em; color: var(--ink); font-variant-numeric: tabular-nums; line-height: 1.35; }
+.tt-live.is-now .tt-live-count strong { color: var(--accent-text); }
+.tt-live.is-next .tt-live-count strong { color: var(--alt-text); }
+.tt-live-count em { font-style: normal; font-family: var(--font-mono); font-size: 11.5px; color: var(--faint); }
+.tt-live-bar { height: 4px; margin-top: 14px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.tt-live-bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.6s ease; }
+.tt-live-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+.tt-live-foot .sec-label { margin-right: 2px; }
+.tt-chips { display: inline-flex; flex-wrap: wrap; gap: 6px 8px; }
+.tt-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; font-size: 12px; line-height: 1.5; background: var(--surface); border: 1px solid var(--line); color: var(--ink-2); white-space: nowrap; }
+.tt-chip.is-done { color: var(--faint); background: transparent; border-color: var(--line-soft); }
+.tt-chip.is-now { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 650; }
+.tt-chip.is-next { background: var(--alt-soft); border-color: var(--alt-line); color: var(--alt-text); font-weight: 600; }
+.tt-chip.is-change { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-text); white-space: normal; }
+
+/* 周视图实时高亮：今日列 / 当前大节 / 进行中 · 下一节 · 已结束 */
+.tt-day.is-today { box-shadow: inset 0 2px 0 var(--accent); }
+.tt-col.is-today { background: color-mix(in srgb, var(--accent-soft) 30%, transparent); }
+.tt-time { position: relative; transition: background-color 0.3s ease, opacity 0.3s ease; }
+.tt-time.is-now { background: var(--accent-soft); }
+.tt-time.is-now strong, .tt-time.is-now span { color: var(--accent-text); }
+.tt-time.is-now::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 2px; background: var(--accent); }
+.tt-time.is-past { opacity: 0.5; }
+.course { position: relative; }
+.course.is-done { opacity: 0.5; }
+.course.is-done:hover { opacity: 1; }
+.course.is-now { padding-right: 20px; border-color: var(--accent); box-shadow: 0 0 0 2px var(--glow), var(--shadow-panel); }
+.course.is-now.c-a, .course.is-now.c-b, .course.is-now.c-c { border-left-color: var(--accent); }
+.course.is-now::after { content: ""; position: absolute; top: 8px; right: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: ttPulse 1.8s ease-out infinite; }
+.course.is-next { border-style: dashed; border-color: var(--accent-line); }
+.course.is-next.c-a, .course.is-next.c-b, .course.is-next.c-c { border-left-style: solid; border-left-color: var(--accent); }
+.course .course-live { margin-top: auto; display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 700; line-height: 1.4; letter-spacing: 0.02em; }
+.course-live.is-now { color: var(--accent-text); }
+.course-live.is-now i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; animation: ttPulse 1.8s ease-out infinite; }
+.course-live.is-next { color: var(--alt-text); }
+@media (max-width: 720px) {
+  .tt-live { padding: 16px 16px 14px; }
+  .tt-live-clock strong { font-size: 19px; }
+  .tt-live-count { text-align: left; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tt-state.is-now i, .course.is-now::after, .course-live.is-now i { animation: none; }
+}
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">跳到主要内容</a>
+
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="brand" href="../index.html" aria-label="返回个人工作流总览">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 7h14M5 12h9M5 17h12"/></svg></span>
+      <span class="brand-name">个人工作流</span>
+      <span class="brand-tag">v0.1.0</span>
+    </a>
+    <nav class="crumbs" aria-label="面包屑">
+      <a href="../index.html#domains">领域</a><span class="sep">/</span><span>学业</span><span class="sep">/</span><strong>课程表</strong>
+    </nav>
+    <div class="topbar-actions">
+      <span class="snapshot-pill" id="mode-pill">正在连接…</span>
+      <div class="theme-switcher" id="theme-switcher">
+        <button class="theme-trigger" id="theme-trigger" type="button" aria-haspopup="menu" aria-expanded="false" title="切换界面风格">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18h1.3a2.2 2.2 0 0 0 0-4.4H12a2 2 0 0 0 0-4h3.6A5.4 5.4 0 0 0 21 7.2 9 9 0 0 0 12 3Z"/><circle cx="7.6" cy="11.4" r=".8"/><circle cx="10" cy="7.8" r=".8"/><circle cx="14.2" cy="7.2" r=".8"/></svg>
+          <span class="theme-name" id="theme-name">Claude 米白</span>
+          <span class="swatches" id="theme-swatches" aria-hidden="true"></span>
+        </button>
+        <div class="theme-menu" id="theme-menu" role="menu" aria-label="界面风格" hidden></div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="page-glow" aria-hidden="true"></div>
+
+<main id="main">
+  <section class="wrap page-hero" aria-labelledby="page-title">
+    <div class="hero-main">
+      <span class="glyph tone-accent" aria-hidden="true">课</span>
+      <div class="hero-copy">
+        <p class="kicker">02 / Academics · 课程表</p>
+        <h1 class="page-title" id="page-title">课程表</h1>
+        <p class="page-lede">课程与固定日程的单一事实源。排程时只看这张表，不同大节之间留出转场缓冲。</p>
+        <div class="page-meta">
+          <span>数据源 <code>store/schedule.json</code></span><span class="dot" aria-hidden="true"></span><span>课表周次 <strong>以数据为准</strong></span>
+        </div>
+      </div>
+    </div>
+    <aside class="hero-stat" aria-label="授课记录">
+      <span class="stat-label" data-stat="label">授课记录</span>
+      <span class="stat-value" data-stat="value">—</span>
+      <span class="stat-sub" data-stat="sub">—</span>
+    </aside>
+  </section>
+
+  <div class="wrap">
+    <div id="page-root" data-domain="schedule">
+      <noscript><div class="panel"><div class="empty"><p class="empty-title">需要启用 JavaScript</p><p class="empty-text">页面由本地结构化数据渲染，请启用 JavaScript 后刷新。</p></div></div></noscript>
+    </div>
+    <nav class="pager" aria-label="领域翻页">
+      <a class="pager-link prev" href="inbox.html"><small>← 上一个</small><strong>收件箱</strong></a>
+      <a class="pager-home" href="../index.html#domains">返回领域总览</a>
+      <a class="pager-link next" href="homework.html"><small>下一个 →</small><strong>作业清单</strong></a>
+    </nav>
+  </div>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div class="footer-brand">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 7h14M5 12h9M5 17h12"/></svg></span>
+      <div><strong>个人工作流 · 课程表</strong><p>结构化数据 store/schedule.json · Markdown 镜像自动生成</p></div>
+    </div>
+    <div class="footer-links">
+      <a href="../api/mirror/schedule" data-mirror="1" data-offline-href="../../02_学业/课程表.md">Markdown 镜像</a>
+      <a href="../index.html">今日驾驶舱</a>
+      <a href="../api/mirror/readme" data-mirror="1" data-offline-href="../README.md">WebUI 说明</a>
+    </div>
+    <p class="footer-note">本页由 <code>07_WebUI/store/schedule.json</code> 驱动；结构化 JSON 是事实源，Markdown 镜像由 <code>07_WebUI/server.py</code> 在每次保存后自动生成。通过 <code>start.cmd</code> 本地服务打开可直接编辑并持久化；离线双击时为只读快照。</p>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="../data.js"></script>
+<script src="../assets/live.js"></script>
+<script src="../assets/ui.js"></script>
+<script src="../assets/update.js"></script>
+<script src="../assets/views.js"></script>
+<script src="../assets/views2.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>

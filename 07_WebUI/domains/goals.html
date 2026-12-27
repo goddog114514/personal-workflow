@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="claude">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>学期目标 · 个人工作流</title>
+<script>
+(function () {
+  var allowed = ["claude", "claude-dark", "paper", "blossom", "midnight"];
+  var legacy = { light: "claude", dark: "claude-dark" };
+  var theme = "claude";
+  try {
+    var stored = localStorage.getItem("pf-workflow-theme");
+    if (stored) { stored = legacy[stored] || stored; if (allowed.indexOf(stored) !== -1) theme = stored; }
+  } catch (e) {}
+  document.documentElement.dataset.theme = theme;
+})();
+</script>
+<link rel="stylesheet" href="../assets/ui.css">
+<style>
+.keyword-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.keyword-slot {
+  display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px;
+  border-radius: 12px; border: 1px dashed var(--line-strong); background: var(--surface-2);
+  font-size: 13px; color: var(--faint);
+}
+.keyword-slot i { font-family: var(--font-mono); font-size: 10.5px; font-style: normal; color: var(--alt-text); opacity: 0.85; }
+.goal-card {
+  display: flex; flex-direction: column; padding: 20px; border-radius: 16px;
+  border: 1px dashed var(--line-strong); background: color-mix(in srgb, var(--surface) 76%, transparent);
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+.goal-card:hover { border-color: var(--alt); background: var(--surface); }
+.goal-card.is-filled { border-style: solid; border-color: var(--alt-line); background: var(--surface); }
+.goal-card.is-filled h3 { color: var(--ink); }
+.goal-card.is-filled .goal-field dt, .goal-card.is-filled .goal-field dd { color: var(--ink-2); }
+.keyword-slot.is-filled { border-style: solid; border-color: var(--alt-line); color: var(--alt-text); background: var(--alt-soft); }
+.goal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.goal-id {
+  display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 8px;
+  background: var(--alt-soft); border: 1px solid var(--alt-line); color: var(--alt-text);
+  font-family: var(--font-mono); font-size: 12px; font-weight: 650; letter-spacing: 0.01em;
+}
+.goal-card h3 {
+  font-family: var(--font-display); font-size: 22px; font-weight: 600;
+  letter-spacing: -0.02em; line-height: 1.35; color: var(--faint); margin: 16px 0 10px;
+}
+.goal-fields { display: grid; margin-top: auto; }
+.goal-field {
+  display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 10px;
+  padding: 8px 0; border-top: 1px solid var(--line-soft); font-size: 12.5px; line-height: 1.6;
+}
+.goal-field dt { font-weight: 600; color: var(--faint); }
+.goal-field dd { color: var(--faint); }
+.goal-field dd.is-empty { color: var(--faint); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">跳到主要内容</a>
+
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="brand" href="../index.html" aria-label="返回个人工作流总览">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 7h14M5 12h9M5 17h12"/></svg></span>
+      <span class="brand-name">个人工作流</span>
+      <span class="brand-tag">v0.1.0</span>
+    </a>
+    <nav class="crumbs" aria-label="面包屑">
+      <a href="../index.html#domains">领域</a><span class="sep">/</span><span>成长</span><span class="sep">/</span><strong>学期目标</strong>
+    </nav>
+    <div class="topbar-actions">
+      <span class="snapshot-pill" id="mode-pill">正在连接…</span>
+      <div class="theme-switcher" id="theme-switcher">
+        <button class="theme-trigger" id="theme-trigger" type="button" aria-haspopup="menu" aria-expanded="false" title="切换界面风格">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18h1.3a2.2 2.2 0 0 0 0-4.4H12a2 2 0 0 0 0-4h3.6A5.4 5.4 0 0 0 21 7.2 9 9 0 0 0 12 3Z"/><circle cx="7.6" cy="11.4" r=".8"/><circle cx="10" cy="7.8" r=".8"/><circle cx="14.2" cy="7.2" r=".8"/></svg>
+          <span class="theme-name" id="theme-name">Claude 米白</span>
+          <span class="swatches" id="theme-swatches" aria-hidden="true"></span>
+        </button>
+        <div class="theme-menu" id="theme-menu" role="menu" aria-label="界面风格" hidden></div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="page-glow" aria-hidden="true"></div>
+
+<main id="main">
+  <section class="wrap page-hero" aria-labelledby="page-title">
+    <div class="hero-main">
+      <span class="glyph tone-alt" aria-hidden="true">标</span>
+      <div class="hero-copy">
+        <p class="kicker">01 / Growth · 学期目标</p>
+        <h1 class="page-title" id="page-title">学期目标</h1>
+        <p class="page-lede">目标要少而可验证：核心目标最多 3 个，习惯目标最多 2 个。把“学好英语”改写成“12 月前通过四级模拟 3 次达到 500 分”。</p>
+        <div class="page-meta">
+          <span>数据源 <code>store/goals.json</code></span><span class="dot" aria-hidden="true"></span><span>结构 <strong>3 核心 + 2 习惯</strong></span><span class="dot" aria-hidden="true"></span><span>Agent 读取：R1 / R4 / R5 </span>
+        </div>
+      </div>
+    </div>
+    <aside class="hero-stat" aria-label="填写状态">
+      <span class="stat-label" data-stat="label">填写状态</span>
+      <span class="stat-value" data-stat="value">待填写</span>
+      <span class="stat-sub" data-stat="sub">3 个核心目标 · 2 个习惯目标 · 均未填写</span>
+    </aside>
+  </section>
+
+  <div class="wrap">
+    <div id="page-root" data-domain="goals">
+      <noscript><div class="panel"><div class="empty"><p class="empty-title">需要启用 JavaScript</p><p class="empty-text">页面由本地结构化数据渲染，请启用 JavaScript 后刷新。</p></div></div></noscript>
+    </div>
+    <nav class="pager" aria-label="领域翻页">
+      <a class="pager-link prev" href="review.html"><small>← 上一个</small><strong>复习计划</strong></a>
+      <a class="pager-home" href="../index.html#domains">返回领域总览</a>
+      <a class="pager-link next" href="progress.html"><small>下一个 →</small><strong>目标进度</strong></a>
+    </nav>
+  </div>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div class="footer-brand">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 7h14M5 12h9M5 17h12"/></svg></span>
+      <div><strong>个人工作流 · 学期目标</strong><p>结构化数据 store/goals.json · Markdown 镜像自动生成</p></div>
+    </div>
+    <div class="footer-links">
+      <a href="../api/mirror/goals" data-mirror="1" data-offline-href="../../01_目标/学期目标.md">Markdown 镜像</a>
+      <a href="../index.html">今日驾驶舱</a>
+      <a href="../api/mirror/readme" data-mirror="1" data-offline-href="../README.md">WebUI 说明</a>
+    </div>
+    <p class="footer-note">本页由 <code>07_WebUI/store/goals.json</code> 驱动；结构化 JSON 是事实源，Markdown 镜像由 <code>07_WebUI/server.py</code> 在每次保存后自动生成。通过 <code>start.cmd</code> 本地服务打开可直接编辑并持久化；离线双击时为只读快照。</p>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="../data.js"></script>
+<script src="../assets/live.js"></script>
+<script src="../assets/ui.js"></script>
+<script src="../assets/update.js"></script>
+<script src="../assets/views.js"></script>
+<script src="../assets/views2.js"></script>
+<script src="../assets/app.js"></script>
+</body>
+</html>

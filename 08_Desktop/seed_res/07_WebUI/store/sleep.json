@@ -1,0 +1,18 @@
+{
+  "updatedAt": "2026-09-01",
+  "target": {
+    "wakeScenarios": [],
+    "bedWeekday": "23:00",
+    "bedWeekend": "23:30",
+    "preSleepWeekday": "",
+    "preSleepWeekend": "",
+    "sleepTime": "",
+    "nap": "",
+    "caffeine": "",
+    "latestStudy": ""
+  },
+  "wakeMap": [],
+  "anchors": [],
+  "weekly": [],
+  "adjustments": []
+}

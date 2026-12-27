@@ -1,0 +1,87 @@
+name: Release
+
+# 推送 v* 标签（或手动触发并填写版本号）时：
+# 1. 在 Windows 上构建 workflow-desktop.exe
+# 2. 用 NSIS 打包 个人工作流-Setup-<版本>.exe，并复制便携版 个人工作流-<版本>.exe
+# 3. 生成 SHA256SUMS.txt，创建 / 更新 GitHub Release 并上传资产
+# 应用内「检查更新」读取的就是这个 Release 的 latest（安装包 = 名称含 Setup 的 .exe）。
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "版本号（不带 v，例如 1.2.0）"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: 08_Desktop -> target
+
+      - name: Resolve version
+        id: ver
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $ver = "${{ inputs.version }}"
+          if ($tag -like "v*") { $ver = $tag.Substring(1) }
+          if (-not $ver) { throw "无法确定版本号" }
+          $cargo = (Select-String -Path "08_Desktop/Cargo.toml" -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
+          if ($cargo -ne $ver) { throw "Cargo.toml 版本 $cargo 与发布版本 $ver 不一致，请先同步 version" }
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Build desktop app
+        working-directory: 08_Desktop
+        run: cargo build --release --bin workflow-desktop
+
+      - name: Build installer and checksums
+        id: pkg
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.ver.outputs.version }}"
+          choco install nsis -y --no-progress
+          & "C:\Program Files (x86)\NSIS\makensis.exe" "/DAPP_VERSION=$ver" "08_Desktop\installer\installer.nsi"
+          if ($LASTEXITCODE -ne 0) { throw "makensis 失败" }
+          $setup = "个人工作流-Setup-$ver.exe"
+          $portable = "个人工作流-Portable-$ver.exe"
+          Copy-Item "08_Desktop\target\release\workflow-desktop.exe" $portable
+          $lines = @()
+          foreach ($f in @($setup, $portable)) {
+            $h = (Get-FileHash -Algorithm SHA256 -Path $f).Hash.ToLower()
+            $lines += "$h  $f"
+          }
+          Set-Content -Path "SHA256SUMS.txt" -Value $lines -Encoding ascii
+          "setup=$setup" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "portable=$portable" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ver = "${{ steps.ver.outputs.version }}"
+          $tag = "v$ver"
+          $assets = @("${{ steps.pkg.outputs.setup }}", "${{ steps.pkg.outputs.portable }}", "SHA256SUMS.txt")
+          $notes = "个人工作流 v$ver 自动构建发布。`n`n- 安装包：${{ steps.pkg.outputs.setup }}`n- 便携版：${{ steps.pkg.outputs.portable }}`n- 校验：SHA256SUMS.txt`n`n已安装旧版的用户可在应用内点击「更新」检查并下载更新（GitHub Releases 渠道）。"
+          gh release view $tag 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @assets --clobber
+          } else {
+            gh release create $tag @assets --title "个人工作流 v$ver" --notes $notes
+          }

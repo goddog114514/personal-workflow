@@ -1,0 +1,18 @@
+{
+  "updatedAt": "2026-09-01",
+  "settings": {
+    "periodMode": "month",
+    "monthStart": 1,
+    "periodDays": 30,
+    "periodAnchor": "2026-09-01",
+    "budget": null,
+    "dailyLimit": null,
+    "alertWarn": 80,
+    "alertOver": 100
+  },
+  "monthly": [],
+  "categories": [],
+  "transactions": [],
+  "subscriptions": [],
+  "settlements": []
+}

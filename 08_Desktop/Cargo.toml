@@ -1,0 +1,48 @@
+[package]
+name = "workflow-desktop"
+version = "1.1.0"
+edition = "2021"
+description = "个人工作流 · 原生桌面应用（Tauri + Rust 引擎）"
+authors = ["Personal Workflow"]
+
+[lib]
+name = "workflow_desktop"
+path = "src/lib.rs"
+
+[[bin]]
+name = "workflow-desktop"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[[bin]]
+name = "wfcheck"
+path = "src/bin/wfcheck.rs"
+
+[features]
+default = ["desktop"]
+desktop = ["dep:tauri", "dep:tauri-plugin-single-instance"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"], optional = true }
+tauri-plugin-single-instance = { version = "2", optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+include_dir = "0.7"
+sha2 = "0.10"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+tiny_http = "0.12"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Threading", "Win32_Security", "Win32_System_Registry", "Win32_Networking_WinHttp"] }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[patch.crates-io]
+webview2-com = { path = "vendor/webview2-com" }
+wry = { path = "vendor/wry" }
