@@ -149,6 +149,12 @@ fn set_autostart(enable: bool) -> bool {
 }
 
 fn main() {
+    // 更新等待进程：`个人工作流.exe --wf-apply-update <安装包> <安装目录> <便携版回写路径|空> <启动路径>`
+    // 不进入 Tauri，静默安装后重启应用并退出（见 update.rs）。
+    if let Some(code) = workflow_desktop::update::handle_apply_mode() {
+        std::process::exit(code);
+    }
+
     let mut root_opt: Option<PathBuf> = None;
     let mut port: u16 = 0;
 

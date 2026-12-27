@@ -165,9 +165,16 @@
     ensureDialog();
     overlay.hidden = false;
     doc.documentElement.style.overflow = "hidden";
-    render();
-    if (force !== false) runCheck(force === true);
-    else checkProgress(true);
+    renderSource();
+    if (state.phase === "installing") return;
+    var ps = state.progress && state.progress.state;
+    if ((ps === "downloading" || ps === "verifying" || ps === "ready" || ps === "error") && state.phase !== "error") {
+      // 下载流程进行中 / 已完成：恢复进度视图并继续轮询
+      renderProgress(state.progress);
+      checkProgress(true);
+      return;
+    }
+    runCheck(force === true);
   }
   function closeDialog() {
     if (!overlay) return;
@@ -424,7 +431,7 @@
       state.version = h.appVersion || "";
       injectCss();
       buildButton(state.version);
-      doc.addEventListener("wf:check-update", function () { openDialog(true); });
+      window.addEventListener("wf:check-update", function () { openDialog(true); });
       // 启动后静默检查一次（不打扰）：有更新时按钮显示红点
       window.setTimeout(function () {
         api("/api/update/check").then(function (d) {

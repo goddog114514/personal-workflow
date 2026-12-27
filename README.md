@@ -30,7 +30,7 @@
 - **入口**：顶栏「更新」按钮（启动后静默检查一次，发现新版本显示红点）或托盘菜单「检查更新（当前 vX.Y.Z）…」。
 - **检查**：`GET https://api.github.com/repos/goddog114514/personal-workflow/releases/latest` 与编译期版本号做语义比较；当匿名 API 限流（共享出口 IP 常见 403）时，自动回退到 `https://github.com/goddog114514/personal-workflow/releases.atom` + `releases/expanded_assets` 页面解析，无需令牌。
 - **下载**：安装包（Release 资产中文件名含 `Setup` 的 `.exe`）流式下载到 `%TEMP%\personal-workflow-update\`，同时计算 SHA-256；优先与 GitHub 资产的 `digest` 字段核对，其次读取资产 `SHA256SUMS.txt`，不一致立即删除并报错。
-- **安装**：点击「立即安装并重启」后在 `%TEMP%` 生成 UTF-16 批处理：等待进程退出 → 运行安装包 `/S /D=<安装目录>` → 便携版同步覆盖原 exe → 重新启动应用。安装器只替换程序组件，用户数据逐字节保留。
+- **安装**：点击「立即安装并重启」后，应用把自身复制为 `%TEMP%\personal-workflow-update\wf-updater.exe`，以 `--wf-apply-update <安装包> <安装目录> <便携版回写路径|空> <启动路径>` 参数启动等待进程并退出；等待进程约 1.2 秒后静默运行安装包 `/S /D=<安装目录>`（原生 `raw_arg` 传参，不经过 cmd/批处理），完成后便携版会把新 exe 回写原路径，随后重新启动应用（过程日志：`%TEMP%\personal-workflow-update\apply-update.log`）。安装器只替换程序组件，用户数据逐字节保留。
 - **网络**：优先使用系统代理（WinHTTP 自动代理），失败回退 `http://127.0.0.1:7890`；可用环境变量 `WF_UPDATE_PROXY`（`direct` 表示直连）与 `WF_UPDATE_REPO`（测试其它仓库）覆盖。
 - **本地接口**（仅 `127.0.0.1`，与 WebUI 服务同端口）：
 

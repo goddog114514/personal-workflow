@@ -120,12 +120,12 @@ WebView2 Evergreen 159 在本机存在已知问题（见 MicrosoftEdge/WebView2F
 | 安装包选择 | 资产名含 `Setup` 且以 `.exe` 结尾（回退：任意非 portable 的 `.exe`）；没有则提示前往发布页 |
 | 下载 | 流式写入 `%TEMP%\personal-workflow-update\<资产名>`，进度 `downloaded/total/percent`（Atom 通道无大小 → 显示已下载字节的不确定进度条）；校验失败或尺寸不符自动删文件 |
 | 校验 | SHA-256：优先资产 `digest: sha256:…`，否则下载同 Release 的 `SHA256SUMS.txt` 匹配行；两者皆无时仅展示本地哈希并在提示中标注「未提供官方校验值」 |
-| 安装 | 生成 `%TEMP%\personal-workflow-update\apply-update.cmd`（UTF-16LE+BOM，隐藏窗口调用）：`ping` 等待约 2 秒 → `"<安装包>" /S /D=<安装目录>`（注册表 `HKCU\Software\个人工作流\InstallDir`，缺省 `%LOCALAPPDATA%\Programs\个人工作流`）→ 若当前为便携版则把新 exe 覆盖回原路径并启动原路径，否则启动安装目录 exe → 删除脚本自身。HTTP 响应发出 0.9 秒后调用 Tauri `app.exit(0)`（`server::set_exit_hook`） |
+| 安装 | `install()` 把当前 exe 复制为 `%TEMP%\personal-workflow-update\wf-updater.exe`，以 `--wf-apply-update <安装包> <安装目录> <便携版回写路径|空> <启动路径>` 启动它（`CREATE_NO_WINDOW`），HTTP 响应发出 0.9 秒后调用 Tauri `app.exit(0)`（`server::set_exit_hook`）。等待进程在 `main()` 最开头被拦截（不进入 Tauri）：等 1.2 秒 → `Command::raw_arg("/S /D=<安装目录>")` 原生运行安装器（安装目录取注册表 `HKCU\Software\个人工作流\InstallDir`，缺省 `%LOCALAPPDATA%\Programs\个人工作流`）→ 便携版把新 exe 复制回原路径 → 启动原路径或安装目录 exe → 写 `apply-update.log` 并退出。不用 cmd / 批处理，路径全程 UTF-16 原生传参 |
 | 数据保护 | 安装器仍走「更新模式」：只替换 exe / uninstall.exe / 快捷方式 / 注册表，不写不删用户数据；静默模式下旧 exe 占用时重试重命名（最多 20×500ms） |
 | 网络 | 依次尝试：`WF_UPDATE_PROXY`（若设）→ 系统自动代理（`WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY`）→ `http://127.0.0.1:7890`；下载记住检查成功所用的代理；GitHub 下载 302 重定向自动跟随（`WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS`） |
 | 本地接口 | `GET /api/update/check[?force=1]`（5 分钟缓存）· `POST /api/update/download` · `GET /api/update/progress` · `POST /api/update/install`；`/api/health` 新增 `app` / `appVersion` / `updateChannel` |
 | 前端 | `07_WebUI/assets/update.js`：自注入样式（跟随 5 主题 CSS 变量）、顶栏按钮、弹窗（检查中 / 已是最新 / 发现新版本 + 更新说明 / 下载进度 / 校验 / 就绪 / 安装中 / 错误重试）；非桌面环境（Python WebUI、离线 file://）静默跳过 |
-| 自检 | `wfcheck update check`（打印 JSON）· `wfcheck update download`（下载并校验）· `cargo test --no-default-features --lib`（版本比较 / URL 解析 / 更新脚本生成） |
+| 自检 | `wfcheck update check`（打印 JSON）· `wfcheck update download`（下载并校验）· `cargo test --no-default-features --lib`（版本比较 / URL 解析 / 安装计划 portable 与已安装两种分支） |
 
 ## 8. 构建
 
@@ -134,7 +134,7 @@ WebView2 Evergreen 159 在本机存在已知问题（见 MicrosoftEdge/WebView2F
 ```bash
 cd 08_Desktop
 cargo build --release --bin workflow-desktop   # 产出 target/release/workflow-desktop.exe（约 6.1 MB，LTO= fat + strip）
-cargo test --no-default-features --lib         # update 模块单元测试（版本比较 / URL 解析 / 更新脚本）
+cargo test --no-default-features --lib         # update 模块单元测试（版本比较 / URL 解析 / 安装计划）
 cargo build --no-default-features --bin wfcheck # 仅引擎自检工具（不编译 Tauri）
 # 自检：wfcheck.exe regen <工作流根目录> | serve <根目录> <端口> | prepare <数据目录> | update check|download|version
 

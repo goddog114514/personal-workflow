@@ -945,41 +945,108 @@ fn same_dir(a: &Path, b: &Path) -> bool {
     norm(a) == norm(b)
 }
 
-/// 生成更新批处理：等待本进程退出 → 静默覆盖安装 → 便携版同步覆盖 → 重新启动。
-pub fn build_update_script(installer: &Path, current_exe: &Path, install_dir: &Path) -> String {
+fn ulog(msg: &str) {
+    use std::io::Write;
+    let path = std::env::temp_dir().join("workflow-desktop.log");
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(f, "{} [update] {}", chrono::Local::now().format("%H:%M:%S"), msg);
+    }
+}
+
+/// 更新执行计划：把安装包静默装到哪、便携版是否回写自身、装完启动谁。
+#[derive(Debug, PartialEq)]
+struct UpdatePlan {
+    install_dir: PathBuf,
+    copy_to: Option<PathBuf>,
+    launch: PathBuf,
+}
+
+fn plan_update(current_exe: &Path, install_dir: &Path) -> UpdatePlan {
     let installed_exe = install_dir.join("个人工作流.exe");
     let portable = match current_exe.parent() {
         Some(p) => !same_dir(p, install_dir),
         None => false,
     };
-    let mut lines: Vec<String> = vec![
-        "@echo off".to_string(),
-        "chcp 65001 >nul".to_string(),
-        "rem 个人工作流自动更新：静默安装后重启（不覆盖任何用户数据）".to_string(),
-        "ping -n 3 127.0.0.1 >nul".to_string(),
-        format!("\"{}\" /S /D={}", installer.display(), install_dir.display()),
-    ];
     if portable {
-        lines.push(format!(
-            "if exist \"{}\" copy /Y \"{}\" \"{}\" >nul 2>nul",
-            installed_exe.display(),
-            installed_exe.display(),
-            current_exe.display()
-        ));
-        lines.push(format!("start \"\" \"{}\"", current_exe.display()));
+        UpdatePlan {
+            install_dir: install_dir.to_path_buf(),
+            copy_to: Some(current_exe.to_path_buf()),
+            launch: current_exe.to_path_buf(),
+        }
     } else {
-        lines.push(format!("if exist \"{}\" start \"\" \"{}\"", installed_exe.display(), installed_exe.display()));
+        UpdatePlan {
+            install_dir: install_dir.to_path_buf(),
+            copy_to: None,
+            launch: installed_exe,
+        }
     }
-    lines.push("del \"%~f0\" >nul 2>nul".to_string());
-    lines.join("\r\n") + "\r\n"
 }
 
-fn write_utf16le(path: &Path, text: &str) -> std::io::Result<()> {
-    let mut bytes: Vec<u8> = vec![0xFF, 0xFE];
-    for u in text.encode_utf16() {
-        bytes.extend_from_slice(&u.to_le_bytes());
+/// 更新模式等待进程（`--wf-apply-update <安装包> <安装目录> <便携版回写路径|空> <启动路径>`）。
+///
+/// 由主程序安装前复制到 `%TEMP%\personal-workflow-update\wf-updater.exe` 后以参数启动，
+/// 因此不占用原 exe，安装器与便携版回写都不会遇到文件占用；全程不经过 cmd.exe / 批处理。
+/// main() 最开头调用；普通启动返回 None。
+pub fn handle_apply_mode() -> Option<i32> {
+    let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    let flag = args.iter().position(|a| a == "--wf-apply-update")?;
+    let get = |i: usize| args.get(flag + 1 + i).cloned();
+    let installer = PathBuf::from(get(0)?);
+    let install_dir = PathBuf::from(get(1)?);
+    let copy_to = get(2).filter(|s| !s.is_empty()).map(PathBuf::from);
+    let launch = PathBuf::from(get(3)?);
+    Some(apply_update_watcher(&installer, &install_dir, copy_to, &launch))
+}
+
+fn apply_log(path: &Path, msg: &str) {
+    use std::io::Write;
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(f, "{} {}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"), msg);
     }
-    fs::write(path, bytes)
+}
+
+fn apply_update_watcher(installer: &Path, install_dir: &Path, copy_to: Option<PathBuf>, launch: &Path) -> i32 {
+    use std::os::windows::process::CommandExt;
+    let log_dir = std::env::temp_dir().join("personal-workflow-update");
+    let _ = fs::create_dir_all(&log_dir);
+    let log_path = log_dir.join("apply-update.log");
+    apply_log(&log_path, &format!("start installer={} dir={}", installer.display(), install_dir.display()));
+
+    // 等原进程完全退出并释放 exe
+    std::thread::sleep(Duration::from_millis(1200));
+
+    // `/D=` 必须是安装器最后一个参数且不能带引号：用 raw_arg 原样追加
+    let mut cmd = std::process::Command::new(installer);
+    cmd.current_dir(std::env::temp_dir());
+    cmd.raw_arg(format!("/S /D={}", install_dir.display()));
+    match cmd.status() {
+        Ok(st) => apply_log(&log_path, &format!("installer exit={:?}", st.code())),
+        Err(e) => {
+            apply_log(&log_path, &format!("spawn installer failed: {}", e));
+            return 1;
+        }
+    }
+
+    let installed_exe = install_dir.join("个人工作流.exe");
+    if let Some(dst) = copy_to {
+        if installed_exe.is_file() {
+            match fs::copy(&installed_exe, &dst) {
+                Ok(n) => apply_log(&log_path, &format!("portable copy {} bytes -> {}", n, dst.display())),
+                Err(e) => apply_log(&log_path, &format!("portable copy failed: {}", e)),
+            }
+        } else {
+            apply_log(&log_path, &format!("installed exe missing: {}", installed_exe.display()));
+        }
+    }
+    if launch.is_file() {
+        match std::process::Command::new(launch).spawn() {
+            Ok(c) => apply_log(&log_path, &format!("relaunched pid={}", c.id())),
+            Err(e) => apply_log(&log_path, &format!("relaunch failed: {}", e)),
+        }
+    } else {
+        apply_log(&log_path, &format!("launch exe missing: {}", launch.display()));
+    }
+    0
 }
 
 /// 启动已下载的安装包（静默覆盖安装并重启应用）。调用方应在响应返回后退出当前进程。
@@ -994,23 +1061,57 @@ pub fn install() -> Result<Value, String> {
     }
     let current_exe = std::env::current_exe().map_err(|e| format!("无法确定当前程序路径：{}", e))?;
     let dir = install_dir();
-    let script = build_update_script(&installer, &current_exe, &dir);
-    let script_path = std::env::temp_dir().join("personal-workflow-update").join("apply-update.cmd");
-    write_utf16le(&script_path, &script).map_err(|e| format!("写入更新脚本失败：{}", e))?;
+    let plan = plan_update(&current_exe, &dir);
+    ulog(&format!("install: current={:?} dir={:?} plan={:?}", current_exe, dir, plan));
 
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let mut cmd = std::process::Command::new("cmd.exe");
-    cmd.arg("/C")
-        .arg(&script_path)
-        .current_dir(std::env::temp_dir())
-        .creation_flags(CREATE_NO_WINDOW);
-    cmd.spawn().map_err(|e| format!("启动更新程序失败：{}", e))?;
+    // 把自身复制成临时等待进程，避免安装/回写时占用原 exe
+    let work_dir = std::env::temp_dir().join("personal-workflow-update");
+    fs::create_dir_all(&work_dir).map_err(|e| format!("创建更新目录失败：{}", e))?;
+    let watcher = work_dir.join("wf-updater.exe");
+    if let Err(e) = fs::copy(&current_exe, &watcher) {
+        // 极少数情况下自身被占用无法复制：退而直接运行原 exe 的等待模式（安装目录模式不受影响）
+        apply_log(&work_dir.join("apply-update.log"), &format!("copy watcher failed: {}，回退原 exe", e));
+        ulog(&format!("install: copy watcher failed: {}", e));
+        let _ = fs::remove_file(&watcher);
+        let mut cmd = std::process::Command::new(&current_exe);
+        cmd.arg("--wf-apply-update")
+            .arg(&installer)
+            .arg(&plan.install_dir)
+            .arg(plan.copy_to.clone().unwrap_or_default())
+            .arg(&plan.launch);
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        match cmd.creation_flags(CREATE_NO_WINDOW).spawn() {
+            Ok(c) => ulog(&format!("install: spawned fallback watcher pid={}", c.id())),
+            Err(e) => {
+                ulog(&format!("install: spawn fallback failed: {}", e));
+                return Err(format!("启动更新进程失败：{}", e));
+            }
+        }
+    } else {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let mut cmd = std::process::Command::new(&watcher);
+        cmd.arg("--wf-apply-update")
+            .arg(&installer)
+            .arg(&plan.install_dir)
+            .arg(plan.copy_to.clone().unwrap_or_default())
+            .arg(&plan.launch)
+            .creation_flags(CREATE_NO_WINDOW);
+        match cmd.spawn() {
+            Ok(c) => ulog(&format!("install: spawned watcher pid={}", c.id())),
+            Err(e) => {
+                ulog(&format!("install: spawn watcher failed: {}", e));
+                return Err(format!("启动更新进程失败：{}", e));
+            }
+        }
+    }
     Ok(json!({
         "ok": true,
         "version": st.version,
         "installer": st.path,
         "installDir": dir.to_string_lossy(),
+        "portable": plan.copy_to.is_some(),
         "message": "正在安装更新，应用将自动重启…",
     }))
 }
@@ -1081,20 +1182,24 @@ mod tests {
     }
 
     #[test]
-    fn update_script_contents() {
-        let s = build_update_script(
-            Path::new("C:\\Temp\\个人工作流-Setup-1.1.0.exe"),
-            Path::new("C:\\Users\\u\\Desktop\\wf\\个人工作流.exe"),
-            Path::new("C:\\Users\\u\\AppData\\Local\\Programs\\个人工作流"),
+    fn update_plan_portable_and_installed() {
+        let p1 = plan_update(
+            Path::new("C:////Users////u////Desktop////wf////个人工作流.exe"),
+            Path::new("C:////Users////u////AppData////Local////Programs////个人工作流"),
         );
-        assert!(s.contains("/S /D=C:\\Users\\u\\AppData\\Local\\Programs\\个人工作流"));
-        assert!(s.contains("copy /Y"));
-        assert!(s.contains("start \"\" \"C:\\Users\\u\\Desktop\\wf\\个人工作流.exe\""));
-        let s2 = build_update_script(
-            Path::new("C:\\Temp\\setup.exe"),
-            Path::new("C:\\Users\\u\\AppData\\Local\\Programs\\个人工作流\\个人工作流.exe"),
-            Path::new("C:\\Users\\u\\AppData\\Local\\Programs\\个人工作流"),
+        assert_eq!(
+            p1.copy_to,
+            Some(PathBuf::from("C:////Users////u////Desktop////wf////个人工作流.exe"))
         );
-        assert!(!s2.contains("copy /Y"));
+        assert_eq!(p1.launch, PathBuf::from("C:////Users////u////Desktop////wf////个人工作流.exe"));
+        let p2 = plan_update(
+            Path::new("C:////Users////u////AppData////Local////Programs////个人工作流////个人工作流.exe"),
+            Path::new("C:////Users////u////AppData////Local////Programs////个人工作流"),
+        );
+        assert!(p2.copy_to.is_none());
+        assert_eq!(
+            p2.launch,
+            PathBuf::from("C:////Users////u////AppData////Local////Programs////个人工作流////个人工作流.exe")
+        );
     }
 }
